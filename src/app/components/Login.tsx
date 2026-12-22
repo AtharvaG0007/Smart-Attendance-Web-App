@@ -107,57 +107,32 @@ export function Login({ onLogin }: LoginProps) {
           return;
         }
 
-        // Generate device fingerprint
+        // Device registration is validated and persisted by the trusted backend.
         const fingerprint = await generateDeviceFingerprint();
         const deviceDescription = getDeviceDescription(fingerprint);
-
-        // Check if device is registered
-        const deviceRef = ref(database, `devices/${user.uid}`);
-        const deviceSnapshot = await get(deviceRef);
-        const deviceData = deviceSnapshot.val();
-
-        if (!deviceData) {
-          // First login - register device
-          await set(deviceRef, {
-            deviceId: fingerprint.deviceId,
-            description: deviceDescription,
-            userAgent: fingerprint.userAgent,
-            screenResolution: fingerprint.screenResolution,
-            timezone: fingerprint.timezone,
-            language: fingerprint.language,
-            platform: fingerprint.platform,
-            registeredAt: new Date().toISOString(),
-            lastLoginAt: new Date().toISOString(),
-          });
-
-          toast.success('Device registered successfully!', {
-            description: 'This device has been registered for attendance marking.',
-            duration: 5000,
-          });
-        } else if (deviceData.deviceId !== fingerprint.deviceId) {
-          // Device mismatch - block login
-          toast.error('Device Not Registered!', {
-            description: 'This device is not registered. Contact your teacher to approve this device.',
-            duration: 7000,
-          });
-
-          // Send mismatch audit event through the authenticated backend.
-          await apiRequest('/api/devices/mismatch', {
+        try {
+          const deviceResult = await apiRequest<{ registeredNow: boolean }>('/api/devices/register', {
             method: 'POST',
             body: {
-              attemptedDeviceId: fingerprint.deviceId,
-              registeredDeviceId: deviceData.deviceId,
+              deviceId: fingerprint.deviceId,
               description: deviceDescription,
               userAgent: fingerprint.userAgent,
+              screenResolution: fingerprint.screenResolution,
+              timezone: fingerprint.timezone,
+              language: fingerprint.language,
+              platform: fingerprint.platform,
             },
           });
-
+          if (deviceResult.registeredNow) {
+            toast.success('Device registered successfully!', {
+              description: 'This device has been registered for attendance marking.',
+              duration: 5000,
+            });
+          }
+        } catch (deviceError: any) {
+          toast.error('Device Not Registered!', { description: deviceError.message || 'Contact your administrator.', duration: 7000 });
           await auth.signOut();
-          setLoading(false);
           return;
-        } else {
-          // Device match - update last login
-          await set(ref(database, `devices/${user.uid}/lastLoginAt`), new Date().toISOString());
         }
 
         toast.success('Login successful!');
