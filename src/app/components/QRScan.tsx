@@ -241,6 +241,16 @@ export function QRScan({ user, onLogout }: QRScanProps) {
         { method: 'POST', body: { qrData, location: locationData } },
       );
 
+      // Google Sheets is an optional server-side integration; attendance remains successful if it is unavailable.
+      try {
+        await apiRequest('/api/integrations/sheets', {
+          method: 'POST',
+          body: { lectureId: qrData.lectureId },
+        });
+      } catch (sheetError) {
+        console.warn('Attendance was saved, but Google Sheets sync did not complete:', sheetError);
+      }
+
       setScanResult('success');
       setScanMessage(`Attendance marked for ${result.subject}!`);
       toast.success(`Attendance marked successfully for ${result.subject}!${result.verifiedOnCampus ? ' (Campus verified)' : ''}`);
