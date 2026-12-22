@@ -245,6 +245,22 @@ app.post("/api/integrations/sheets", authenticate, requireRole("student"), async
   res.json({ ok: true });
 }));
 
+app.post("/api/devices/mismatch", authenticate, role("student"), route(async (req, res) => {
+  const { attemptedDeviceId, registeredDeviceId, description, userAgent } = req.body || {};
+  if (typeof attemptedDeviceId !== "string" || typeof registeredDeviceId !== "string") return res.status(400).json({ error: "Device identifiers are required" });
+  const ref = req.services.db.ref("deviceMismatchLogs/" + req.identity.uid).push();
+  await ref.set({
+    attemptedDeviceId, registeredDeviceId,
+    description: typeof description === "string" ? description.slice(0, 200) : "",
+    userAgent: typeof userAgent === "string" ? userAgent.slice(0, 500) : "",
+    timestamp: new Date().toISOString(),
+    studentName: req.profile.name || "",
+    studentEmail: req.profile.email || "",
+    rollNumber: req.profile.rollNumber || "",
+  });
+  res.status(201).json({ ok: true });
+}));
+
 app.post("/api/admin/teachers/:uid", authenticate, asyncRoute(async (req, res) => {
   const isAdmin = req.identity.admin === true || adminUids.has(req.identity.uid);
   if (!isAdmin) return res.status(403).json({ error: "Administrator access required" });
