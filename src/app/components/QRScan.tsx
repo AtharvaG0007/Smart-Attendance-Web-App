@@ -5,11 +5,8 @@ import { Home, QrCode, History, BookOpen, CheckCircle, Camera, XCircle } from 'l
 import { Button } from './ui/button';
 import { useState, useEffect, useRef } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
-import { database } from '../../config/firebase';
-import { ref, set, get, query, limitToLast } from 'firebase/database';
+import { apiRequest } from '../../utils/api';
 import { toast } from 'sonner';
-import { writeToGoogleSheet } from '../../utils/googleSheets';
-import { generateDeviceFingerprint } from '../../utils/deviceFingerprint';
 
 interface QRScanProps {
   user: User;
@@ -60,25 +57,8 @@ export function QRScan({ user, onLogout }: QRScanProps) {
 
   const loadRecentScans = async () => {
     try {
-      const attendanceRef = ref(database, `studentAttendance/${user.id}`);
-      const snapshot = await get(query(attendanceRef, limitToLast(5)));
-      
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        const scansArray: RecentScan[] = [];
-        
-        for (const [lectureId, scanData] of Object.entries(data)) {
-          const scanInfo = scanData as any;
-          scansArray.push({
-            lectureId,
-            subject: scanInfo.subject || 'Unknown',
-            timestamp: scanInfo.timestamp || new Date().toISOString(),
-            teacherName: scanInfo.teacherName || 'Unknown Teacher',
-          });
-        }
-        
-        setRecentScans(scansArray.reverse());
-      }
+      const result = await apiRequest<{ scans: RecentScan[] }>('/api/attendance/recent');
+      setRecentScans(result.scans || []);
     } catch (error) {
       console.error('Error loading recent scans:', error);
     }
@@ -251,153 +231,20 @@ export function QRScan({ user, onLogout }: QRScanProps) {
 
   const handleQRCodeDetected = async (decodedText: string, locationData: { latitude: number; longitude: number }) => {
     try {
-      // Parse QR code data
       const qrData = JSON.parse(decodedText);
-      const { lectureId, subject, semester, teacherId, timestamp } = qrData;
-
-      if (!lectureId || !subject) {
-        throw new Error('Invalid QR code format');
+      if (!qrData || typeof qrData !== 'object' || !qrData.lectureId || !qrData.token) {
+        throw new Error('Invalid or unsupported QR code. Ask your teacher to refresh it.');
       }
 
-      // Verify lecture exists and is active
-      const lectureRef = ref(database, `lectures/${lectureId}`);
-      const lectureSnapshot = await get(lectureRef);
-
-      if (!lectureSnapshot.exists()) {
-        throw new Error('Lecture not found');
-      }
-
-      const lectureData = lectureSnapshot.val();
-
-      if (!lectureData.active) {
-        throw new Error('Lecture has ended');
-      }
-
-      // Check if QR code is expired
-      const expiresAt = new Date(lectureData.expiresAt).getTime();
-      if (Date.now() > expiresAt) {
-        throw new Error('QR code expired');
-      }
-
-      // Check if student's semester matches
-      if (parseInt(semester) !== user.semester) {
-        throw new Error(`This lecture is for Semester ${semester}. You are in Semester ${user.semester}.`);
-      }
-
-      // ✨ Check if THIS lecture has location enforcement enabled
-      const enforceLocation = lectureData.enforceLocation !== undefined ? lectureData.enforceLocation : true; // Default: ENABLED
-
-      // Verify location only if enforcement is enabled for this lecture
-      let verifiedOnCampus = false;
-      if (enforceLocation) {
-        const distance = calculateDistance(
-          locationData.latitude,
-          locationData.longitude,
-          COLLEGE_LAT,
-          COLLEGE_LNG
-        );
-
-        if (distance > ALLOWED_RADIUS_METERS) {
-          throw new Error(
-            `You must be on campus to mark attendance. You are ${Math.round(distance)} meters away from the college.`
-          );
-        }
-        verifiedOnCampus = true;
-      } else {
-        // Location enforcement disabled for this lecture - allow from anywhere
-        verifiedOnCampus = false; // Mark as not verified since check was skipped
-      }
-
-      // Check if already marked
-      const studentAttendanceRef = ref(database, `lectures/${lectureId}/students/${user.id}`);
-      const existingAttendance = await get(studentAttendanceRef);
-
-      if (existingAttendance.exists()) {
-        setScanResult('error');
-        setScanMessage('Already marked present for this lecture');
-        toast.warning('You have already marked attendance for this lecture!');
-        return;
-      }
-
-      // Mark attendance in lecture
-      await set(studentAttendanceRef, {
-        studentId: user.id,
-        studentName: user.name,
-        studentEmail: user.email,
-        rollNumber: user.rollNumber || '',
-        division: user.division || '',
-        markedAt: new Date().toISOString(),
-        location: {
-          latitude: locationData.latitude,
-          longitude: locationData.longitude,
-          verifiedOnCampus: verifiedOnCampus,
-          enforcementEnabled: enforceLocation,
-        },
-      });
-
-      // Also save in student's personal attendance record
-      const personalAttendanceRef = ref(database, `studentAttendance/${user.id}/${lectureId}`);
-      await set(personalAttendanceRef, {
-        subject,
-        semester: parseInt(semester),
-        teacherId,
-        teacherName: lectureData.teacherName,
-        timestamp: new Date().toISOString(),
-        lectureDate: lectureData.timestamp,
-        rollNumber: user.rollNumber || '',
-        division: user.division || '',
-        location: {
-          latitude: locationData.latitude,
-          longitude: locationData.longitude,
-          verifiedOnCampus: verifiedOnCampus,
-          enforcementEnabled: enforceLocation,
-        },
-      });
-
-      // Write to Google Sheet
-      try {
-        const teacherSettingsRef = ref(database, `teacherSettings/${teacherId}`);
-        const settingsSnapshot = await get(teacherSettingsRef);
-        
-        if (settingsSnapshot.exists()) {
-          const settings = settingsSnapshot.val();
-          const sheetUrl = settings.googleSheetUrl;
-          
-          if (sheetUrl) {
-            const attendanceData = {
-              date: new Date().toLocaleDateString('en-IN'),
-              time: new Date().toLocaleTimeString('en-IN', { 
-                hour: '2-digit', 
-                minute: '2-digit' 
-              }),
-              subject: subject,
-              semester: semester.toString(),
-              studentName: user.name,
-              rollNumber: user.rollNumber || '',
-              division: user.division || '',
-              location: `${locationData.latitude.toFixed(4)}, ${locationData.longitude.toFixed(4)}`,
-            };
-            
-            await writeToGoogleSheet(sheetUrl, attendanceData);
-          }
-        }
-      } catch (sheetError) {
-        console.error('Error writing to Google Sheet:', sheetError);
-        // Don't fail attendance marking if Google Sheets write fails
-      }
+      const result = await apiRequest<{ subject: string; verifiedOnCampus: boolean }>(
+        '/api/attendance/mark',
+        { method: 'POST', body: { qrData, location: locationData } },
+      );
 
       setScanResult('success');
-      setScanMessage(`Attendance marked for ${subject}!`);
-      
-      if (enforceLocation) {
-        toast.success(`✅ Attendance marked successfully for ${subject}! (Campus verified)`);
-      } else {
-        toast.success(`✅ Attendance marked successfully for ${subject}! (Location check disabled)`);
-      }
-      
-      // Reload recent scans
-      loadRecentScans();
-
+      setScanMessage(`Attendance marked for ${result.subject}!`);
+      toast.success(`Attendance marked successfully for ${result.subject}!${result.verifiedOnCampus ? ' (Campus verified)' : ''}`);
+      await loadRecentScans();
     } catch (error: any) {
       console.error('Error processing QR code:', error);
       setScanResult('error');
