@@ -273,6 +273,7 @@ app.get("/api/attendance/history", authenticate, requireRole("student"), asyncRo
   ]);
   const recordsData = attendanceSnap.val() || {};
   const lectures = lecturesSnap.val() || {};
+  const currentRecords = Object.entries(recordsData).filter(([, record]) => Number(record.semester) === Number(req.profile.semester));
   const subjectMap = {};
   for (const lecture of Object.values(lectures)) {
     if (Number(lecture.semester) !== Number(req.profile.semester)) continue;
@@ -280,7 +281,7 @@ app.get("/api/attendance/history", authenticate, requireRole("student"), asyncRo
     if (!subjectMap[subject]) subjectMap[subject] = { attended: 0, total: 0 };
     subjectMap[subject].total += 1;
   }
-  const records = Object.entries(recordsData).map(([lectureId, record]) => {
+  const records = currentRecords.map(([lectureId, record]) => {
     const subject = record.subject || "Unknown";
     if (!subjectMap[subject]) subjectMap[subject] = { attended: 0, total: 0 };
     subjectMap[subject].attended += 1;
@@ -300,10 +301,11 @@ app.get("/api/attendance/summary", authenticate, requireRole("student"), asyncRo
   const records = attendanceSnap.val() || {};
   const lectures = lecturesSnap.val() || {};
   const semester = Number(req.profile.semester);
+  const currentRecords = Object.entries(records).filter(([, record]) => Number(record.semester) === semester);
   const totalClasses = Object.values(lectures).filter((lecture) => Number(lecture.semester) === semester).length;
-  const activities = Object.entries(records).map(([lectureId, record]) => ({ lectureId, subject: record.subject || "Unknown", timestamp: record.timestamp || "", teacherName: record.teacherName || "Unknown" }))
+  const activities = currentRecords.map(([lectureId, record]) => ({ lectureId, subject: record.subject || "Unknown", timestamp: record.timestamp || "", teacherName: record.teacherName || "Unknown" }))
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()).slice(0, 4);
-  const classesAttended = Object.keys(records).length;
+  const classesAttended = currentRecords.length;
   res.json({ classesAttended, totalClasses, attendancePercentage: totalClasses ? Math.round(classesAttended / totalClasses * 100) : 0, recentActivity: activities });
 }));
 
