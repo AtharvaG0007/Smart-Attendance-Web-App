@@ -19,6 +19,7 @@ import { ref, set, get } from 'firebase/database';
 import { toast } from 'sonner';
 import { ImageWithFallback } from './figma/ImageWithFallback';
 import { generateDeviceFingerprint, getDeviceDescription } from '../../utils/deviceFingerprint';
+import { apiRequest } from '../../utils/api';
 
 interface LoginProps {
   onLogin: (user: User) => void;
@@ -140,16 +141,15 @@ export function Login({ onLogin }: LoginProps) {
             duration: 7000,
           });
 
-          // Log the mismatch attempt
-          await set(ref(database, `deviceMismatchLogs/${user.uid}/${Date.now()}`), {
-            attemptedDeviceId: fingerprint.deviceId,
-            registeredDeviceId: deviceData.deviceId,
-            description: deviceDescription,
-            userAgent: fingerprint.userAgent,
-            timestamp: new Date().toISOString(),
-            studentName: userData.name,
-            studentEmail: userData.email,
-            rollNumber: userData.rollNumber || '',
+          // Send mismatch audit event through the authenticated backend.
+          await apiRequest('/api/devices/mismatch', {
+            method: 'POST',
+            body: {
+              attemptedDeviceId: fingerprint.deviceId,
+              registeredDeviceId: deviceData.deviceId,
+              description: deviceDescription,
+              userAgent: fingerprint.userAgent,
+            },
           });
 
           await auth.signOut();
