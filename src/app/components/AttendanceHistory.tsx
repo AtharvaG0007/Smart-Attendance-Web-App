@@ -4,8 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/
 import { Home, QrCode, History, BookOpen, Calendar, Loader2 } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { useState, useEffect } from 'react';
-import { database } from '../../config/firebase';
-import { ref, get, query, orderByChild, equalTo } from 'firebase/database';
+import { apiRequest } from '../../utils/api';
 
 interface AttendanceHistoryProps {
   user: User;
@@ -48,82 +47,9 @@ export function AttendanceHistory({ user, onLogout }: AttendanceHistoryProps) {
   const loadAttendanceData = async () => {
     setLoading(true);
     try {
-      // Load student's attendance records
-      const studentAttendanceRef = ref(database, `studentAttendance/${user.id}`);
-      const snapshot = await get(studentAttendanceRef);
-
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        const records: AttendanceRecord[] = [];
-        const subjectMap: Record<string, { attended: number; total: number }> = {};
-
-        // Process attendance records
-        for (const [lectureId, record] of Object.entries(data)) {
-          const recordData = record as any;
-          records.push({
-            lectureId,
-            date: new Date(recordData.timestamp).toLocaleDateString('en-IN', {
-              month: 'short',
-              day: 'numeric',
-              year: 'numeric',
-            }),
-            subject: recordData.subject,
-            status: 'present',
-            time: new Date(recordData.timestamp).toLocaleTimeString('en-IN', {
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-            teacherName: recordData.teacherName || 'Unknown',
-          });
-
-          // Count by subject
-          if (!subjectMap[recordData.subject]) {
-            subjectMap[recordData.subject] = { attended: 0, total: 0 };
-          }
-          subjectMap[recordData.subject].attended++;
-        }
-
-        // Load all lectures for the student's semester to calculate total
-        const lecturesRef = ref(database, 'lectures');
-        const lecturesSnapshot = await get(lecturesRef);
-
-        if (lecturesSnapshot.exists()) {
-          const lecturesData = lecturesSnapshot.val();
-          
-          for (const [lectureId, lecture] of Object.entries(lecturesData)) {
-            const lectureInfo = lecture as any;
-            
-            // Only count lectures from the student's semester
-            if (lectureInfo.semester === user.semester) {
-              if (!subjectMap[lectureInfo.subject]) {
-                subjectMap[lectureInfo.subject] = { attended: 0, total: 0 };
-              }
-              subjectMap[lectureInfo.subject].total++;
-            }
-          }
-        }
-
-        // Convert to stats array
-        const stats: SubjectStats[] = Object.entries(subjectMap).map(([subject, data]) => ({
-          name: subject,
-          attended: data.attended,
-          total: data.total,
-          percentage: data.total > 0 ? Math.round((data.attended / data.total) * 100) : 0,
-        }));
-
-        // Sort records by date (newest first)
-        records.sort((a, b) => {
-          const dateA = new Date(a.date + ' ' + a.time);
-          const dateB = new Date(b.date + ' ' + b.time);
-          return dateB.getTime() - dateA.getTime();
-        });
-
-        setSubjectStats(stats);
-        setAttendanceRecords(records);
-      } else {
-        setSubjectStats([]);
-        setAttendanceRecords([]);
-      }
+      const result = await apiRequest<{ records: AttendanceRecord[]; subjectStats: SubjectStats[] }>('/api/attendance/history');
+      setSubjectStats(result.subjectStats || []);
+      setAttendanceRecords(result.records || []);
     } catch (error) {
       console.error('Error loading attendance data:', error);
     } finally {
