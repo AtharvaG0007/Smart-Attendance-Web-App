@@ -1,58 +1,42 @@
 {
   "rules": {
-    ".read": "auth != null",
-    ".write": "auth != null",
-    
+    ".read": false,
+    ".write": false,
     "users": {
       "$userId": {
-        ".read": "auth != null",
-        ".write": "auth != null && auth.uid == $userId"
+        ".read": "auth != null && (auth.uid == $userId || auth.token.admin == true || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
+        ".write": "auth != null && auth.token.admin == true || auth != null && auth.uid == $userId && !data.exists() && newData.child('role').val() == 'student'",
+        ".validate": "newData.hasChildren(['name', 'email', 'role']) && newData.child('role').val() == 'student' || auth != null && auth.token.admin == true"
       }
     },
-    
-    "teacherSettings": {
-      "$teacherId": {
-        ".read": "auth != null",
-        ".write": "auth != null && auth.uid == $teacherId"
-      }
-    },
-    
-    "lectures": {
-      ".indexOn": ["teacherId", "active", "timestamp", "semester"],
-      "$lectureId": {
-        ".read": "auth != null",
-        ".write": "auth != null"
-      }
-    },
-    
-    "attendance": {
-      ".indexOn": ["studentId", "teacherId", "lectureId", "timestamp", "semester"],
-      "$attendanceId": {
-        ".read": "auth != null",
-        ".write": "auth != null"
-      }
-    },
-    
+    "lectures": { ".read": "auth != null", ".write": false, ".indexOn": ["teacherId", "active", "timestamp", "semester"] },
     "studentAttendance": {
       "$studentId": {
-        ".read": "auth != null",
-        ".write": "auth != null"
+        ".read": "auth != null && (auth.uid == $studentId || auth.token.admin == true || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
+        ".write": false
       }
     },
-    
+    "attendance": {
+      ".read": "auth != null && (auth.token.admin == true || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
+      ".write": false,
+      ".indexOn": ["studentId", "teacherId", "lectureId", "timestamp", "semester"]
+    },
+    "teacherSettings": {
+      "$teacherId": {
+        ".read": "auth != null && (auth.uid == $teacherId || auth.token.admin == true)",
+        ".write": "auth != null && (auth.token.admin == true || (auth.uid == $teacherId && root.child('users').child(auth.uid).child('role').val() == 'teacher'))"
+      }
+    },
     "devices": {
       "$userId": {
-        ".read": "auth != null",
-        ".write": "auth != null"
+        ".read": "auth != null && (auth.uid == $userId || auth.token.admin == true)",
+        ".write": "auth != null && (auth.token.admin == true || auth.uid == $userId)"
       }
     },
-    
     "deviceMismatchLogs": {
-      ".indexOn": ["timestamp"],
-      "$studentId": {
-        ".read": "auth != null",
-        ".write": "auth != null"
-      }
+      ".read": "auth != null && (auth.token.admin == true || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
+      ".write": false,
+      ".indexOn": ["timestamp"]
     }
   }
 }
