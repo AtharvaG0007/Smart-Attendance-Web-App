@@ -245,7 +245,7 @@ app.post("/api/integrations/sheets", authenticate, requireRole("student"), async
   res.json({ ok: true });
 }));
 
-app.post("/api/devices/register", authenticate, role("student"), route(async (req, res) => {
+app.post("/api/devices/register", authenticate, requireRole("student"), asyncRoute(async (req, res) => {
   const { deviceId, description, userAgent, screenResolution, timezone, language, platform } = req.body || {};
   if (typeof deviceId !== "string" || deviceId.length < 16 || deviceId.length > 256) return res.status(400).json({ error: "Invalid device fingerprint" });
   const deviceRef = req.services.db.ref("devices/" + req.identity.uid);
@@ -265,7 +265,7 @@ app.post("/api/devices/register", authenticate, role("student"), route(async (re
   res.json({ ok: true, registeredNow: false });
 }));
 
-app.get("/api/attendance/history", authenticate, role("student"), route(async (req, res) => {
+app.get("/api/attendance/history", authenticate, requireRole("student"), asyncRoute(async (req, res) => {
   const db = req.services.db;
   const [attendanceSnap, lecturesSnap] = await Promise.all([
     db.ref("studentAttendance/" + req.identity.uid).get(),
@@ -291,7 +291,7 @@ app.get("/api/attendance/history", authenticate, role("student"), route(async (r
   res.json({ records, subjectStats });
 }));
 
-app.get("/api/attendance/summary", authenticate, role("student"), route(async (req, res) => {
+app.get("/api/attendance/summary", authenticate, requireRole("student"), asyncRoute(async (req, res) => {
   const db = req.services.db;
   const [attendanceSnap, lecturesSnap] = await Promise.all([
     db.ref("studentAttendance/" + req.identity.uid).get(),
@@ -307,7 +307,7 @@ app.get("/api/attendance/summary", authenticate, role("student"), route(async (r
   res.json({ classesAttended, totalClasses, attendancePercentage: totalClasses ? Math.round(classesAttended / totalClasses * 100) : 0, recentActivity: activities });
 }));
 
-app.post("/api/devices/mismatch", authenticate, role("student"), route(async (req, res) => {
+app.post("/api/devices/mismatch", authenticate, requireRole("student"), asyncRoute(async (req, res) => {
   const { attemptedDeviceId, registeredDeviceId, description, userAgent } = req.body || {};
   if (typeof attemptedDeviceId !== "string" || typeof registeredDeviceId !== "string") return res.status(400).json({ error: "Device identifiers are required" });
   const ref = req.services.db.ref("deviceMismatchLogs/" + req.identity.uid).push();
