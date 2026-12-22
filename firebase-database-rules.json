@@ -9,7 +9,16 @@
         ".validate": "newData.hasChildren(['name', 'email', 'role']) && newData.child('role').val() == 'student' || auth != null && auth.token.admin == true"
       }
     },
-    "lectures": { ".read": "auth != null", ".write": false, ".indexOn": ["teacherId", "active", "timestamp", "semester"] },
+    "lectures": {
+      ".read": "auth != null && (auth.token.admin == true || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
+      ".write": false,
+      ".indexOn": [
+        "teacherId",
+        "active",
+        "timestamp",
+        "semester"
+      ]
+    },
     "studentAttendance": {
       "$studentId": {
         ".read": "auth != null && (auth.uid == $studentId || auth.token.admin == true || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
@@ -19,7 +28,13 @@
     "attendance": {
       ".read": "auth != null && (auth.token.admin == true || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
       ".write": false,
-      ".indexOn": ["studentId", "teacherId", "lectureId", "timestamp", "semester"]
+      ".indexOn": [
+        "studentId",
+        "teacherId",
+        "lectureId",
+        "timestamp",
+        "semester"
+      ]
     },
     "teacherSettings": {
       "$teacherId": {
@@ -30,13 +45,15 @@
     "devices": {
       "$userId": {
         ".read": "auth != null && (auth.uid == $userId || auth.token.admin == true)",
-        ".write": "auth != null && (auth.token.admin == true || auth.uid == $userId)"
+        ".write": "false"
       }
     },
     "deviceMismatchLogs": {
       ".read": "auth != null && (auth.token.admin == true || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
       ".write": false,
-      ".indexOn": ["timestamp"]
+      ".indexOn": [
+        "timestamp"
+      ]
     }
   }
 }
