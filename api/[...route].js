@@ -265,6 +265,32 @@ app.post("/api/devices/register", authenticate, role("student"), route(async (re
   res.json({ ok: true, registeredNow: false });
 }));
 
+app.get("/api/attendance/history", authenticate, role("student"), route(async (req, res) => {
+  const db = req.services.db;
+  const [attendanceSnap, lecturesSnap] = await Promise.all([
+    db.ref("studentAttendance/" + req.identity.uid).get(),
+    db.ref("lectures").get(),
+  ]);
+  const recordsData = attendanceSnap.val() || {};
+  const lectures = lecturesSnap.val() || {};
+  const subjectMap = {};
+  for (const lecture of Object.values(lectures)) {
+    if (Number(lecture.semester) !== Number(req.profile.semester)) continue;
+    const subject = lecture.subject || "Unknown";
+    if (!subjectMap[subject]) subjectMap[subject] = { attended: 0, total: 0 };
+    subjectMap[subject].total += 1;
+  }
+  const records = Object.entries(recordsData).map(([lectureId, record]) => {
+    const subject = record.subject || "Unknown";
+    if (!subjectMap[subject]) subjectMap[subject] = { attended: 0, total: 0 };
+    subjectMap[subject].attended += 1;
+    const date = new Date(record.timestamp || Date.now());
+    return { lectureId, date: date.toLocaleDateString("en-IN", { month: "short", day: "numeric", year: "numeric" }), subject, status: "present", time: date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }), teacherName: record.teacherName || "Unknown" };
+  }).sort((a,b) => new Date(b.date + " " + b.time).getTime() - new Date(a.date + " " + a.time).getTime());
+  const subjectStats = Object.entries(subjectMap).map(([name, value]) => ({ name, attended: value.attended, total: value.total, percentage: value.total ? Math.round(value.attended / value.total * 100) : 0 }));
+  res.json({ records, subjectStats });
+}));
+
 app.get("/api/attendance/summary", authenticate, role("student"), route(async (req, res) => {
   const db = req.services.db;
   const [attendanceSnap, lecturesSnap] = await Promise.all([
