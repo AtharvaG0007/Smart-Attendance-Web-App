@@ -42,7 +42,7 @@ The rules file is intentionally stricter. Before publishing it to the live Fireb
 ## Verification
 Run:
 ```bash
-npm ci
+npm install
 npm run build
 ```
 Then test student registration/login, teacher login, lecture create/refresh/end, expired and replayed QR, wrong semester, duplicate attendance, and unauthorized roles in a staging project.
