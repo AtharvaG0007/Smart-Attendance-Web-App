@@ -6,8 +6,7 @@ import { Home, QrCode, History, BookOpen, Loader2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from './ui/button';
 import { useState, useEffect } from 'react';
-import { database } from '../../config/firebase';
-import { ref, get } from 'firebase/database';
+import { apiRequest } from '../../utils/api';
 
 interface StudentDashboardProps {
   user: User;
@@ -45,52 +44,16 @@ export function StudentDashboard({ user, onLogout }: StudentDashboardProps) {
   const loadDashboardData = async () => {
     setLoading(true);
     try {
-      // Load student's attendance
-      const studentAttendanceRef = ref(database, `studentAttendance/${user.id}`);
-      const snapshot = await get(studentAttendanceRef);
-
-      let attended = 0;
-      const activities: RecentActivity[] = [];
-
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        attended = Object.keys(data).length;
-
-        // Get recent 4 activities
-        const sorted = Object.entries(data)
-          .sort((a: any, b: any) => {
-            const timeA = new Date(a[1].timestamp).getTime();
-            const timeB = new Date(b[1].timestamp).getTime();
-            return timeB - timeA;
-          })
-          .slice(0, 4);
-
-        sorted.forEach(([lectureId, record]: [string, any]) => {
-          activities.push({
-            lectureId,
-            subject: record.subject || 'Unknown',
-            timestamp: record.timestamp || new Date().toISOString(),
-            teacherName: record.teacherName || 'Unknown',
-          });
-        });
-      }
-
-      // Load total lectures for student's semester
-      const lecturesRef = ref(database, 'lectures');
-      const lecturesSnapshot = await get(lecturesRef);
-
-      let total = 0;
-      if (lecturesSnapshot.exists()) {
-        const lecturesData = lecturesSnapshot.val();
-        total = Object.values(lecturesData).filter(
-          (lecture: any) => lecture.semester === user.semester
-        ).length;
-      }
-
-      setClassesAttended(attended);
-      setTotalClasses(total);
-      setAttendancePercentage(total > 0 ? Math.round((attended / total) * 100) : 0);
-      setRecentActivity(activities);
+      const summary = await apiRequest<{
+        classesAttended: number;
+        totalClasses: number;
+        attendancePercentage: number;
+        recentActivity: RecentActivity[];
+      }>('/api/attendance/summary');
+      setClassesAttended(summary.classesAttended);
+      setTotalClasses(summary.totalClasses);
+      setAttendancePercentage(summary.attendancePercentage);
+      setRecentActivity(summary.recentActivity || []);
     } catch (error) {
       console.error('Error loading dashboard data:', error);
     } finally {

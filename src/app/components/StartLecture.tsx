@@ -10,8 +10,9 @@ import { useState, useEffect } from 'react';
 import { Progress } from './ui/progress';
 import QRCode from 'qrcode';
 import { database } from '../../config/firebase';
-import { ref, set, push, onValue, off, get } from 'firebase/database';
+import { ref, onValue, off } from 'firebase/database';
 import { toast } from 'sonner';
+import { apiRequest } from '../../utils/api';
 
 interface StartLectureProps {
   user: User;
@@ -73,71 +74,38 @@ export function StartLecture({ user, onLogout }: StartLectureProps) {
     }
 
     try {
-      // Generate unique lecture ID
-      const lecturesRef = ref(database, 'lectures');
-      const newLectureRef = push(lecturesRef);
-      const newLectureId = newLectureRef.key;
-
-      if (!newLectureId) {
-        toast.error('Failed to create lecture');
-        return;
-      }
-
-      const lectureData = {
-        teacherId: user.id,
-        teacherName: user.name,
-        subject,
-        semester: parseInt(semester),
-        timestamp: new Date().toISOString(),
-        active: true,
-        expiresAt: new Date(Date.now() + 120000).toISOString(), // 2 minutes
-        enforceLocation: enforceLocation, // NEW: Add location enforcement to lecture data
-      };
-
-      // Save lecture data to Firebase
-      await set(newLectureRef, lectureData);
-
-      // Generate QR code with lecture ID
-      const qrData = JSON.stringify({
-        lectureId: newLectureId,
-        subject,
-        semester,
-        teacherId: user.id,
-        timestamp: Date.now(),
-      });
-
-      const qrUrl = await QRCode.toDataURL(qrData, {
+      const result = await apiRequest<{ lectureId: string; qrData: Record<string, unknown> }>(
+        '/api/lectures',
+        { method: 'POST', body: { subject, semester: Number(semester), enforceLocation } },
+      );
+      const qrUrl = await QRCode.toDataURL(JSON.stringify(result.qrData), {
         width: 400,
         margin: 2,
-        color: {
-          dark: '#2563EB',
-          light: '#FFFFFF',
-        },
+        color: { dark: '#2563EB', light: '#FFFFFF' },
       });
-
       setQrCodeUrl(qrUrl);
-      setLectureId(newLectureId);
+      setLectureId(result.lectureId);
       setLectureStarted(true);
       setTimeLeft(120);
-      
       toast.success('Lecture started! QR code generated');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error starting lecture:', error);
-      toast.error('Failed to start lecture. Please try again.');
+      toast.error(error.message || 'Failed to start lecture. Please try again.');
     }
   };
 
   const handleStopLecture = async () => {
     if (lectureId) {
       try {
-        // Mark lecture as inactive
-        await set(ref(database, `lectures/${lectureId}/active`), false);
+        await apiRequest(`/api/lectures/${lectureId}/end`, { method: 'PATCH' });
         toast.success(`Lecture ended. ${studentsMarked} students marked present.`);
-      } catch (error) {
+      } catch (error: any) {
         console.error('Error stopping lecture:', error);
+        toast.error(error.message || 'Unable to end lecture.');
+        return;
       }
     }
-    
+
     setLectureStarted(false);
     setTimeLeft(120);
     setQrCodeUrl('');
@@ -151,33 +119,21 @@ export function StartLecture({ user, onLogout }: StartLectureProps) {
     if (!lectureId) return;
 
     try {
-      // Update expiry time
-      await set(ref(database, `lectures/${lectureId}/expiresAt`), new Date(Date.now() + 120000).toISOString());
-      
-      // Regenerate QR code
-      const qrData = JSON.stringify({
-        lectureId,
-        subject,
-        semester,
-        teacherId: user.id,
-        timestamp: Date.now(),
-      });
-
-      const qrUrl = await QRCode.toDataURL(qrData, {
+      const result = await apiRequest<{ qrData: Record<string, unknown> }>(
+        `/api/lectures/${lectureId}/refresh`,
+        { method: 'PATCH' },
+      );
+      const qrUrl = await QRCode.toDataURL(JSON.stringify(result.qrData), {
         width: 400,
         margin: 2,
-        color: {
-          dark: '#2563EB',
-          light: '#FFFFFF',
-        },
+        color: { dark: '#2563EB', light: '#FFFFFF' },
       });
-
       setQrCodeUrl(qrUrl);
       setTimeLeft(120);
       toast.success('QR code refreshed!');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error refreshing QR:', error);
-      toast.error('Failed to refresh QR code');
+      toast.error(error.message || 'Failed to refresh QR code');
     }
   };
 

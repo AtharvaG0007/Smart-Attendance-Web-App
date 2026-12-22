@@ -19,6 +19,7 @@ import { ref, set, get } from 'firebase/database';
 import { toast } from 'sonner';
 import { ImageWithFallback } from './figma/ImageWithFallback';
 import { generateDeviceFingerprint, getDeviceDescription } from '../../utils/deviceFingerprint';
+import { apiRequest } from '../../utils/api';
 
 interface LoginProps {
   onLogin: (user: User) => void;
@@ -106,58 +107,32 @@ export function Login({ onLogin }: LoginProps) {
           return;
         }
 
-        // Generate device fingerprint
+        // Device registration is validated and persisted by the trusted backend.
         const fingerprint = await generateDeviceFingerprint();
         const deviceDescription = getDeviceDescription(fingerprint);
-
-        // Check if device is registered
-        const deviceRef = ref(database, `devices/${user.uid}`);
-        const deviceSnapshot = await get(deviceRef);
-        const deviceData = deviceSnapshot.val();
-
-        if (!deviceData) {
-          // First login - register device
-          await set(deviceRef, {
-            deviceId: fingerprint.deviceId,
-            description: deviceDescription,
-            userAgent: fingerprint.userAgent,
-            screenResolution: fingerprint.screenResolution,
-            timezone: fingerprint.timezone,
-            language: fingerprint.language,
-            platform: fingerprint.platform,
-            registeredAt: new Date().toISOString(),
-            lastLoginAt: new Date().toISOString(),
+        try {
+          const deviceResult = await apiRequest<{ registeredNow: boolean }>('/api/devices/register', {
+            method: 'POST',
+            body: {
+              deviceId: fingerprint.deviceId,
+              description: deviceDescription,
+              userAgent: fingerprint.userAgent,
+              screenResolution: fingerprint.screenResolution,
+              timezone: fingerprint.timezone,
+              language: fingerprint.language,
+              platform: fingerprint.platform,
+            },
           });
-
-          toast.success('Device registered successfully!', {
-            description: 'This device has been registered for attendance marking.',
-            duration: 5000,
-          });
-        } else if (deviceData.deviceId !== fingerprint.deviceId) {
-          // Device mismatch - block login
-          toast.error('Device Not Registered!', {
-            description: 'This device is not registered. Contact your teacher to approve this device.',
-            duration: 7000,
-          });
-
-          // Log the mismatch attempt
-          await set(ref(database, `deviceMismatchLogs/${user.uid}/${Date.now()}`), {
-            attemptedDeviceId: fingerprint.deviceId,
-            registeredDeviceId: deviceData.deviceId,
-            description: deviceDescription,
-            userAgent: fingerprint.userAgent,
-            timestamp: new Date().toISOString(),
-            studentName: userData.name,
-            studentEmail: userData.email,
-            rollNumber: userData.rollNumber || '',
-          });
-
+          if (deviceResult.registeredNow) {
+            toast.success('Device registered successfully!', {
+              description: 'This device has been registered for attendance marking.',
+              duration: 5000,
+            });
+          }
+        } catch (deviceError: any) {
+          toast.error('Device Not Registered!', { description: deviceError.message || 'Contact your administrator.', duration: 7000 });
           await auth.signOut();
-          setLoading(false);
           return;
-        } else {
-          // Device match - update last login
-          await set(ref(database, `devices/${user.uid}/lastLoginAt`), new Date().toISOString());
         }
 
         toast.success('Login successful!');
@@ -193,77 +168,32 @@ export function Login({ onLogin }: LoginProps) {
   const handleTeacherLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-
     try {
-      if (isRegister) {
-        // Register new teacher
-        if (!teacherName || teacherSubjects.length === 0) {
-          toast.error('Please fill all required fields and select at least one subject');
-          setLoading(false);
-          return;
-        }
+      const userCredential = await signInWithEmailAndPassword(auth, teacherEmail, teacherPassword);
+      const user = userCredential.user;
+      const userSnapshot = await get(ref(database, `users/${user.uid}`));
+      const userData = userSnapshot.val();
 
-        const userCredential = await createUserWithEmailAndPassword(auth, teacherEmail, teacherPassword);
-        const user = userCredential.user;
-
-        // Update profile
-        await updateProfile(user, { displayName: teacherName });
-
-        // Store user data in database
-        await set(ref(database, `users/${user.uid}`), {
-          name: teacherName,
-          email: teacherEmail,
-          role: 'teacher',
-          subjects: teacherSubjects,
-          department: 'BCA',
-          createdAt: new Date().toISOString(),
-        });
-
-        toast.success('Account created successfully!');
-        
-        onLogin({
-          id: user.uid,
-          name: teacherName,
-          email: teacherEmail,
-          role: 'teacher',
-          subjects: teacherSubjects,
-        });
-      } else {
-        // Login existing teacher
-        const userCredential = await signInWithEmailAndPassword(auth, teacherEmail, teacherPassword);
-        const user = userCredential.user;
-
-        // Get user data from database
-        const userSnapshot = await get(ref(database, `users/${user.uid}`));
-        const userData = userSnapshot.val();
-
-        if (!userData || userData.role !== 'teacher') {
-          toast.error('Invalid teacher credentials');
-          await auth.signOut();
-          setLoading(false);
-          return;
-        }
-
-        toast.success('Login successful!');
-        
-        onLogin({
-          id: user.uid,
-          name: userData.name || user.displayName || 'Teacher',
-          email: userData.email || user.email || '',
-          role: 'teacher',
-          subjects: userData.subjects || [],
-        });
+      if (!userData || userData.role !== 'teacher') {
+        toast.error('This account is not registered as a teacher. Contact your administrator.');
+        await auth.signOut();
+        return;
       }
+
+      toast.success('Login successful!');
+      onLogin({
+        id: user.uid,
+        name: userData.name || user.displayName || 'Teacher',
+        email: userData.email || user.email || '',
+        role: 'teacher',
+        subjects: userData.subjects || [],
+      });
     } catch (error: any) {
       console.error('Teacher auth error:', error);
-      if (error.code === 'auth/email-already-in-use') {
-        toast.error('Email already in use. Please login instead.');
-      } else if (error.code === 'auth/wrong-password') {
+      if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
         toast.error('Invalid email or password');
       } else if (error.code === 'auth/user-not-found') {
-        toast.error('User not found. Please register first.');
-      } else if (error.code === 'auth/weak-password') {
-        toast.error('Password should be at least 6 characters');
+        toast.error('User not found. Contact your administrator.');
       } else {
         toast.error('Authentication failed. Please try again.');
       }
@@ -414,23 +344,12 @@ export function Login({ onLogin }: LoginProps) {
               </form>
             </TabsContent>
 
-            {/* Teacher Login/Register */}
+            {/* Teacher Login: accounts are provisioned by administrators. */}
             <TabsContent value="teacher">
               <form onSubmit={handleTeacherLogin} className="space-y-4">
-                {isRegister && (
-                  <>
-                    <div className="space-y-2">
-                      <Label htmlFor="teacher-name">Full Name *</Label>
-                      <Input
-                        id="teacher-name"
-                        placeholder="Dr. John Doe"
-                        value={teacherName}
-                        onChange={(e) => setTeacherName(e.target.value)}
-                        required={isRegister}
-                      />
-                    </div>
-                  </>
-                )}
+                <div className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+                  Teacher accounts are created by the administrator. Contact your department administrator if you need access.
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="teacher-email">Email *</Label>
                   <Input
@@ -453,52 +372,13 @@ export function Login({ onLogin }: LoginProps) {
                     required
                   />
                 </div>
-                {isRegister && (
-                  <>
-                    <div className="space-y-3">
-                      <Label>Subjects Taught *</Label>
-                      <div className="space-y-2 max-h-48 overflow-y-auto pr-2">
-                        {subjects.map((subject) => (
-                          <div key={subject} className="flex items-center space-x-2">
-                            <Checkbox
-                              id={subject}
-                              checked={teacherSubjects.includes(subject)}
-                              onCheckedChange={() => toggleSubject(subject)}
-                            />
-                            <label
-                              htmlFor={subject}
-                              className="text-sm cursor-pointer flex-1 select-none"
-                            >
-                              {subject}
-                            </label>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Department</Label>
-                      <Input value="BCA" disabled className="bg-muted" />
-                    </div>
-                  </>
-                )}
                 <Button type="submit" className="w-full" disabled={loading}>
                   {loading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      {isRegister ? 'Registering...' : 'Logging in...'}
-                    </>
+                    <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Logging in...</>
                   ) : (
-                    <>{isRegister ? 'Register' : 'Login'} as Teacher</>
+                    <>Login as Teacher</>
                   )}
                 </Button>
-                <button
-                  type="button"
-                  onClick={() => setIsRegister(!isRegister)}
-                  className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors"
-                  disabled={loading}
-                >
-                  {isRegister ? 'Already have an account? Login' : "Don't have an account? Register"}
-                </button>
               </form>
             </TabsContent>
           </Tabs>

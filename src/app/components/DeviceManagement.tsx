@@ -5,6 +5,7 @@ import { Home, PlayCircle, BarChart3, BookOpen, Settings, Smartphone, Shield, Al
 import { Button } from './ui/button';
 import { useState, useEffect } from 'react';
 import { database } from '../../config/firebase';
+import { apiRequest } from '../../utils/api';
 import { ref, get, set, remove } from 'firebase/database';
 import { toast } from 'sonner';
 import { Badge } from './ui/badge';
@@ -148,9 +149,7 @@ export function DeviceManagement({ user, onLogout }: DeviceManagementProps) {
 
     setResettingDevice(studentId);
     try {
-      // Remove device registration
-      const deviceRef = ref(database, `devices/${studentId}`);
-      await remove(deviceRef);
+      await apiRequest(`/api/admin/devices/${studentId}/reset`, { method: 'POST' });
 
       toast.success(`Device reset successful for ${studentName}`, {
         description: 'Student can now register a new device on next login.',

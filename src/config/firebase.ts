@@ -1,24 +1,28 @@
-import { initializeApp } from "firebase/app";
+import { initializeApp, getApps } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getDatabase } from "firebase/database";
 
-// Your web app's Firebase configuration
+// Firebase web configuration is public client configuration, not a server secret.
+// Protect the project with Firebase Authentication, App Check and database rules.
 const firebaseConfig = {
-  apiKey: "AIzaSyDsUJYjyEiknudIm12nfPQXiSghJPFEGeg",
-  authDomain: "athgo-5b01d.firebaseapp.com",
-  databaseURL: "https://athgo-5b01d-default-rtdb.firebaseio.com",
-  projectId: "athgo-5b01d",
-  storageBucket: "athgo-5b01d.firebasestorage.app",
-  messagingSenderId: "991007865844",
-  appId: "1:991007865844:web:da47a8d0ef8be91e5317a1",
-  measurementId: "G-NYYBK3JQ7F"
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
+const requiredConfig = ["apiKey", "authDomain", "databaseURL", "projectId", "appId"] as const;
+for (const key of requiredConfig) {
+  if (!firebaseConfig[key]) {
+    throw new Error(`Missing Firebase client configuration: ${key}. Check your VITE_FIREBASE_* environment variables.`);
+  }
+}
 
-// Initialize Firebase services
+const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const database = getDatabase(app);
-
 export default app;

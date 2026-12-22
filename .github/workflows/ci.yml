@@ -1,9 +1,10 @@
-name: CI - Build Check
+name: CI - Build and Security Refactor Check
 
 on:
   push:
     branches:
       - main
+      - security-refactor
   pull_request:
     branches:
       - main
@@ -11,18 +12,17 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 18
-
+          node-version: 20
+          cache: npm
       - name: Install dependencies
         run: npm install
-
-      - name: Build project
+      - name: Check backend syntax
+        run: node --check 'api/[...route].js'
+      - name: Build frontend
         run: npm run build
